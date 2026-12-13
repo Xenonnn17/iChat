@@ -21,37 +21,76 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Extract project
         run: |
-          mkdir -p extracted
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No ZIP archive found in repository root" >&2
-            exit 1
-          fi
-          unzip -q "$ZIP_FILE" -d extracted
-          PROJECT_DIR=$(dirname "$(find extracted -name pubspec.yaml -print -quit)")
-          if [ "$PROJECT_DIR" = "." ] || [ -z "$PROJECT_DIR" ]; then
-            echo "No pubspec.yaml found in ZIP archive" >&2
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          rm -rf extracted
+          mkdir extracted
+          unzip -q ichat_flutter_github_ready.zip -d extracted
+          PUBSPEC=$(find extracted -name pubspec.yaml -not -path '*/.*' -print -quit)
+          if [ -z "$PUBSPEC" ]; then echo "pubspec.yaml not found in the zip"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$PUBSPEC")" >> "$GITHUB_ENV"
 
       - name: Generate Android files
-        run: flutter create --platforms=android .
         working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter create --platforms=android --org com.ichat --project-name ichat .
+          # The generated sample test refers to a MyApp class this app does not have.
+          rm -rf test
+
+      - name: Add Android permissions and queries
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+
+          perms = """
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+          """
+          intents = """
+                  <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
+                  <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+          """
+
+          if 'android.permission.INTERNET' not in s:
+              start = s.find('<manifest')
+              end = s.find('>', start)
+              if start < 0 or end < 0:
+                  raise SystemExit('Could not find the opening manifest tag')
+              s = s[:end + 1] + perms + s[end + 1:]
+
+          if 'android.intent.action.TTS_SERVICE' not in s:
+              if '<queries>' in s:
+                  s = s.replace('<queries>', '<queries>' + intents, 1)
+              else:
+                  s = s.replace('</manifest>', '    <queries>' + intents + '    </queries>\n</manifest>', 1)
+
+          p.write_text(s)
+          print(s)
+          PY
 
       - name: Get dependencies
-        run: flutter pub get
         working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
 
       - name: Build APK
-        run: flutter build apk --debug
         working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter build apk --debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: iChat-APK
           path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          
