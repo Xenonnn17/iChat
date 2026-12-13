@@ -1,3 +1,4 @@
+
 name: Build iChat APK
 
 on:
@@ -29,6 +30,10 @@ jobs:
           PROJECT_DIR=$(dirname "$(find extracted -name pubspec.yaml -print -quit)")
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
+      - name: Generate Android files
+        run: flutter create --platforms=android .
+        working-directory: ${{ env.PROJECT_DIR }}
+
       - name: Get dependencies
         run: flutter pub get
         working-directory: ${{ env.PROJECT_DIR }}
@@ -42,3 +47,4 @@ jobs:
         with:
           name: iChat-APK
           path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
+          
