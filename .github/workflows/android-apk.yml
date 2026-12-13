@@ -74,6 +74,31 @@ jobs:
           print(s)
           PY
 
+      - name: Force Android compileSdk 36 for all plugins
+        run: |
+          # Some plugins (e.g. file_picker 8.x) are compiled against android-34, but the newest
+          # AndroidX libraries need compileSdk 36. This init script raises it for every plugin.
+          GUH="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GUH/init.d"
+          cat > "$GUH/init.d/force-compile-sdk.gradle" <<'GRADLE'
+          allprojects {
+              afterEvaluate { p ->
+                  if (p.plugins.hasPlugin('com.android.library')) {
+                      def androidExt = p.extensions.findByName('android')
+                      if (androidExt != null) {
+                          try {
+                              androidExt.compileSdkVersion(36)
+                          } catch (Throwable t) {
+                              androidExt.compileSdk = 36
+                          }
+                          println "compileSdk forced to 36 for plugin: ${p.name}"
+                      }
+                  }
+              }
+          }
+          GRADLE
+          cat "$GUH/init.d/force-compile-sdk.gradle"
+
       - name: Get dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
@@ -93,4 +118,6 @@ jobs:
           path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+          
+
           
